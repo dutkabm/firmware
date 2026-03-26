@@ -1,0 +1,9 @@
+# Luckfox / RV1103 static Ethernet (edit on device or rebuild to change)
+ENABLED=1
+IFACE=eth0
+ADDRESS=192.168.2.10
+# for `ip addr add` (CIDR); also used with ifconfig as netmask below
+PREFIX=24
+NETMASK=255.255.255.0
+GATEWAY=192.168.2.1
+DNS=8.8.8.8

@@ -1,0 +1,16 @@
+diff --git a/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts b/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
+index ba04045990..a4239d059b 100755
+--- a/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
++++ b/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
+@@ -12,6 +12,11 @@
+ / {
+ 	model = "Luckfox Pico Plus";
+ 	compatible = "rockchip,rv1103g-38x38-ipc-v10", "rockchip,rv1103";
++
++	/* OpenIPC: NAND + UBI SquashFS (same string as CONFIG_CMDLINE in board kernel config) */
++	chosen {
++		bootargs = "user_debug=31 storagemedia=mtd androidboot.storagemedia=mtd androidboot.mode=normal earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 ubi.mtd=6 ubi.block=0,1 root=/dev/ubiblock0_1 rootfstype=squashfs ro rootwait rk_dma_heap_cma=24M mtdparts=spi-nand0:0x40000@0(env),0x40000@0x40000(idblock),0x80000@0x80000(uboot),0x400000@0x100000(boot),0x1e00000@0x500000(oem),0x600000@0x2300000(userdata),0x5500000@0x2900000(rootfs)";
++	};
+ };
+ 
+ /**********SFC**********/

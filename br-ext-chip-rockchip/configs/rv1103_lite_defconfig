@@ -15,12 +15,30 @@ BR2_TOOLCHAIN_EXTERNAL_CUSTOM_GLIBC=y
 BR2_TOOLCHAIN_EXTERNAL_CXX=y
 BR2_TOOLCHAIN_EXTERNAL_OPENMP=y
 
-# Kernel
+# Kernel source (see also OPENIPC_KERNEL := $(OPENIPC_SOC_VENDOR)-$(OPENIPC_SOC_FAMILY) in general/external.mk).
+#
+# Previously (removed): BR2_LINUX_KERNEL_CUSTOM_GIT + local repo
+#   BR2_LINUX_KERNEL_CUSTOM_REPO_URL="file:///path/to/linux"
+#   BR2_LINUX_KERNEL_CUSTOM_REPO_VERSION="origin/rockchip-rv1106"
+# That checkout often broke: git clone file:// from a non-bare tree did not get branch refs,
+# so output/build/linux-*/ had no Makefile (linux/.stamp_dotconfig failed).
+#
+# Now: same upstream as branch rockchip-rv1106 on https://github.com/openipc/linux — tarball
+#   https://github.com/openipc/linux/archive/rockchip-rv1106.tar.gz
+# i.e. $(OPENIPC_KERNEL).tar.gz with OPENIPC_KERNEL=rockchip-rv1106 for this board.
 BR2_LINUX_KERNEL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL=y
 BR2_LINUX_KERNEL_CUSTOM_TARBALL_LOCATION="https://github.com/openipc/linux/archive/$(OPENIPC_KERNEL).tar.gz"
 BR2_LINUX_KERNEL_USE_CUSTOM_CONFIG=y
-BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(EXTERNAL_VENDOR)/board/$(OPENIPC_SOC_FAMILY)/rv1106.generic.config"
+# Full kernel .config: CONFIG_CMDLINE_FORCE + UBI block (rv1103-luckfox-pico-plus.kernel.config).
+# general/linux/linux-ext-openipc-rv1103.mk merges a cmdline fragment in LINUX_PRE_BUILD_HOOKS
+# (after Buildroot's final olddefconfig) so CONFIG_CMDLINE_FORCE is not stripped before compile.
+# If the boot image still shows a short cmdline, BR2_GLOBAL_PATCH_DIR applies:
+#   0020-rv1103g-luckfox-pico-plus-openipc-bootargs.patch — chosen/bootargs in DTS
+#   0030-drivers-of-fdt-mainline-chosen-cmdline.patch — fix CONFIG_CMDLINE_FORCE in
+#     OpenIPC linux drivers/of/fdt.c (broken early_init_dt_scan_chosen vs mainline 5.10).
+# UBI "bad image sequence" on NAND: erase the rootfs MTD in U-Boot once, then reflash rootfs.ubi.
+BR2_LINUX_KERNEL_CUSTOM_CONFIG_FILE="$(EXTERNAL_VENDOR)/board/$(OPENIPC_SOC_FAMILY)/rv1103-luckfox-pico-plus.kernel.config"
 BR2_LINUX_KERNEL_IMAGE_TARGET_CUSTOM=y
 BR2_LINUX_KERNEL_XZ=y
 BR2_LINUX_KERNEL_IMAGE_TARGET_NAME="rv1103g-luckfox-pico-plus.img"
@@ -48,7 +66,7 @@ BR2_OPENIPC_SOC_VENDOR="rockchip"
 BR2_OPENIPC_SOC_MODEL="rv1103"
 BR2_OPENIPC_SOC_FAMILY="rv1106"
 BR2_OPENIPC_VARIANT="lite"
-BR2_OPENIPC_FLASH_SIZE="8"
+BR2_OPENIPC_FLASH_SIZE="128"
 
 # Packages
 BR2_PACKAGE_ROCKCHIP_OSDRV_RV11XX=y

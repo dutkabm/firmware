@@ -21,3 +21,25 @@ LIST="${BR2_EXTERNAL_GENERAL_PATH}/scripts/excludes/${OPENIPC_SOC_MODEL}_${OPENI
 if [ -f ${LIST} ]; then
 	xargs -a ${LIST} -I % rm -f ${TARGET_DIR}%
 fi
+
+# Rockchip RV1103 (e.g. Luckfox Pico Plus): merge br-ext-chip-rockchip/overlay
+# (Use script path + BR2_CONFIG / OPENIPC_SOC_MODEL — BR2_EXTERNAL_GENERAL_PATH
+# is not always set in this hook.)
+_ROOTFS_SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+_GENERAL_DIR="$(dirname "${_ROOTFS_SCRIPT_DIR}")"
+_OPENIPC_TOP="$(dirname "${_GENERAL_DIR}")"
+_ROCK_OVERLAY="${_OPENIPC_TOP}/br-ext-chip-rockchip/overlay"
+
+_is_rv1103=false
+[ "${OPENIPC_SOC_MODEL}" = "rv1103" ] && _is_rv1103=true
+if [ "${_is_rv1103}" != "true" ] && [ -n "${BR2_CONFIG}" ] && [ -f "${BR2_CONFIG}" ]; then
+	grep -q 'BR2_OPENIPC_SOC_MODEL=.*rv1103' "${BR2_CONFIG}" && _is_rv1103=true
+fi
+
+if [ "${_is_rv1103}" = "true" ] && [ -d "${_ROCK_OVERLAY}" ]; then
+	cp -a "${_ROCK_OVERLAY}/." "${TARGET_DIR}/"
+	for _init in "${TARGET_DIR}/etc/init.d/S40network" "${TARGET_DIR}/etc/init.d/S41luckfox-network"; do
+		[ -f "${_init}" ] && chmod 755 "${_init}"
+	done
+fi
+unset _ROOTFS_SCRIPT_DIR _GENERAL_DIR _OPENIPC_TOP _ROCK_OVERLAY _is_rv1103 _init 2>/dev/null || true

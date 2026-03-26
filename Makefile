@@ -20,13 +20,17 @@ CONFIG := $(shell find br-ext-*/configs/*_defconfig | grep -m1 $(BOARD))
 include $(CONFIG)
 endif
 
-all: build repack timer
+# `all: build repack timer` with parallel make runs repack/timer alongside build
+# before images exist. Run repack and timer only after build finishes.
+all: build
+	@$(MAKE) repack
+	@$(MAKE) timer
 
 build: defconfig
-	@$(BR_MAKE) all -j$(shell nproc)
+	+@$(BR_MAKE) all -j$(shell nproc)
 
 br-%: defconfig
-	@$(BR_MAKE) $(subst br-,,$@) -j$(shell nproc)
+	+@$(BR_MAKE) $(subst br-,,$@) -j$(shell nproc)
 
 defconfig: prepare
 	@echo --- $(or $(CONFIG),$(error variable BOARD not found))
@@ -38,10 +42,87 @@ prepare:
 		wget -c -q $(BR_LINK)/$(BR_VER).tar.gz -O $(BR_FILE); \
 		mkdir -p $(TARGET); tar -xf $(BR_FILE) -C $(TARGET); fi
 
+# Luckfox Pico RV1103 (loader / maskrom USB): SDK files supply download.bin + env.img;
+# OpenIPC supplies zboot.img.rv1103 + rootfs.ubi.rv1103 as boot.img / rootfs.img.
+# Pipeline: build → output/images/zboot.img + rootfs.ubi → repack renames to *.rv1103 → flash copies those.
+# flash runs repack when zboot.img or rootfs.ubi still exist (e.g. after build without a prior repack).
+LUCKFOX_PICO_ROOT ?= $(HOME)/Documents/projects/luckfox-pico
+LUCKFOX_UPGRADE_TOOL ?= $(LUCKFOX_PICO_ROOT)/tools/linux/Linux_Upgrade_Tool
+LUCKFOX_IMAGE_DIR ?= $(LUCKFOX_PICO_ROOT)/output/image
+
+# OpenIPC U-Boot env for RV1103 (reboot_mode=normal + rkimg_bootdev + mtdparts).
+LUCKFOX_ENV_SRC := $(PWD)/br-ext-chip-rockchip/board/rv1106/rv1103-luckfox-pico-plus.env
+LUCKFOX_ENV_GEN := $(PWD)/br-ext-chip-rockchip/scripts/gen-env-img.py
+LUCKFOX_ENV_IMG := $(TARGET)/images/rv1103-luckfox-pico-env.img
+# android2fit: converts the Android boot image to a FIT image that boot_fit can load.
+LUCKFOX_ANDROID2FIT := $(PWD)/br-ext-chip-rockchip/scripts/android2fit.py
+LUCKFOX_BOOT_FIT    := $(TARGET)/images/rv1103-luckfox-pico-boot.fit
+
+.PHONY: flash
+flash: defconfig
+	@test "$(subst ",,$(BR2_OPENIPC_SOC_VENDOR))" = rockchip || (echo "flash: need rockchip board (BOARD=rv1103_lite)"; exit 1)
+	@test "$(subst ",,$(BR2_OPENIPC_SOC_MODEL))" = rv1103 || (echo "flash: need BOARD=rv1103_lite"; exit 1)
+	@if [ -f "$(TARGET)/images/zboot.img" ] || [ -f "$(TARGET)/images/rootfs.ubi" ]; then \
+		echo "--- repack: zboot.img + rootfs.ubi → zboot.img.rv1103 + rootfs.ubi.rv1103 ---"; \
+		$(MAKE) repack; \
+	fi
+	@test -f $(TARGET)/images/zboot.img.rv1103 || (echo "Missing $(TARGET)/images/zboot.img.rv1103 — run: make BOARD=rv1103_lite build (or all)"; exit 1)
+	@test -f $(TARGET)/images/rootfs.ubi.rv1103 || (echo "Missing $(TARGET)/images/rootfs.ubi.rv1103 — run: make BOARD=rv1103_lite build (or all)"; exit 1)
+	@test -x $(LUCKFOX_UPGRADE_TOOL)/rkdownload.sh || (echo "Set LUCKFOX_PICO_ROOT (need rkdownload.sh under tools/linux/Linux_Upgrade_Tool)"; exit 1)
+	@test -f $(LUCKFOX_IMAGE_DIR)/download.bin || (echo "Missing $(LUCKFOX_IMAGE_DIR)/download.bin (build Luckfox image or set LUCKFOX_IMAGE_DIR)"; exit 1)
+	@test -f $(LUCKFOX_IMAGE_DIR)/idblock.img || (echo "Missing $(LUCKFOX_IMAGE_DIR)/idblock.img"; exit 1)
+	@test -f $(LUCKFOX_IMAGE_DIR)/uboot.img   || (echo "Missing $(LUCKFOX_IMAGE_DIR)/uboot.img"; exit 1)
+	@rm -rf $(TARGET)/images/.flash-staging && mkdir -p $(TARGET)/images/.flash-staging
+	@cp -f $(LUCKFOX_IMAGE_DIR)/download.bin  $(TARGET)/images/.flash-staging/
+	@cp -f $(LUCKFOX_IMAGE_DIR)/idblock.img   $(TARGET)/images/.flash-staging/
+	@cp -f $(LUCKFOX_IMAGE_DIR)/uboot.img     $(TARGET)/images/.flash-staging/
+	@echo "--- Generating OpenIPC env.img (reboot_mode=normal + rkimg_bootdev fix) ---"
+	@python3 $(LUCKFOX_ENV_GEN) $(LUCKFOX_ENV_SRC) $(LUCKFOX_ENV_IMG) 0x40000
+	@cp -f $(LUCKFOX_ENV_IMG) $(TARGET)/images/.flash-staging/env.img
+	@echo "--- Converting Android image → FIT image (required by boot_fit) ---"
+	@python3 $(LUCKFOX_ANDROID2FIT) $(TARGET)/images/zboot.img.rv1103 $(LUCKFOX_BOOT_FIT)
+	@cp -f $(LUCKFOX_BOOT_FIT) $(TARGET)/images/.flash-staging/boot.img
+	@cp -f $(TARGET)/images/rootfs.ubi.rv1103 $(TARGET)/images/.flash-staging/rootfs.img
+	@echo "--- Flash staging ready ---"
+	@ls -lh $(TARGET)/images/.flash-staging/
+	@echo "--- Put the board in Rockchip loader/maskrom USB mode, then flashing all partitions ---"
+	@{ \
+	  set -e; \
+	  TOOL="$(LUCKFOX_UPGRADE_TOOL)/upgrade_tool"; \
+	  STAGING="$(abspath $(TARGET)/images/.flash-staging)"; \
+	  PATH="$(LUCKFOX_UPGRADE_TOOL):$$PATH"; \
+	  export PATH; \
+	  cd "$(LUCKFOX_UPGRADE_TOOL)"; \
+	  echo "--- Loading download agent to RAM ---"; \
+	  "$$TOOL" db "$$STAGING/download.bin"; \
+	  echo "--- Flashing idblock.img (SPL preloader, sector 0x200) ---"; \
+	  idblock_sec=$$(python3 -c "import math,os; print(math.ceil(os.path.getsize('$$STAGING/idblock.img')/512))"); \
+	  "$$TOOL" wl 0x200 "$$idblock_sec" "$$STAGING/idblock.img"; \
+	  echo "--- Flashing uboot.img (U-Boot, sector 0x400) ---"; \
+	  uboot_sec=$$(python3 -c "import math,os; print(math.ceil(os.path.getsize('$$STAGING/uboot.img')/512))"); \
+	  "$$TOOL" wl 0x400 "$$uboot_sec" "$$STAGING/uboot.img"; \
+	  echo "--- Flashing env.img (reboot_mode=normal, sector 0x0) ---"; \
+	  env_sec=$$(python3 -c "import math,os; print(math.ceil(os.path.getsize('$$STAGING/env.img')/512))"); \
+	  "$$TOOL" wl 0x0 "$$env_sec" "$$STAGING/env.img"; \
+	  echo "--- Erasing boot partition (8192 sectors = 4 MB, sector 0x800) ---"; \
+	  "$$TOOL" el 0x800 8192; \
+	  echo "--- Flashing boot.img (external FIT for boot_fit, sector 0x800) ---"; \
+	  boot_sec=$$(python3 -c "import math,os; print(math.ceil(os.path.getsize('$$STAGING/boot.img')/512))"); \
+	  "$$TOOL" wl 0x800 "$$boot_sec" "$$STAGING/boot.img"; \
+	  echo "--- Erasing FULL rootfs partition (0x2A800 sectors = 85 MB, sector 0x14800) ---"; \
+	  "$$TOOL" el 0x14800 0x2A800; \
+	  echo "--- Flashing rootfs.img ---"; \
+	  rootfs_sec=$$(python3 -c "import math,os; print(math.ceil(os.path.getsize('$$STAGING/rootfs.img')/512))"); \
+	  "$$TOOL" wl 0x14800 "$$rootfs_sec" "$$STAGING/rootfs.img"; \
+	  echo "--- Resetting device to normal boot ---"; \
+	  "$$TOOL" rd; \
+	}
+
 help:
 	@printf "BR-OpenIPC usage:\n \
 	- make list - show available device configurations\n \
 	- make deps - install build dependencies\n \
+	- make BOARD=rv1103_lite flash — repack if needed, then RV1103 USB: boot+rootfs (rkdownload.sh)\n \
 	- make clean - remove defconfig and target folder\n \
 	- make package - list available packages\n \
 	- make distclean - remove buildroot and output folder\n \
@@ -80,7 +161,11 @@ endif
 repack:
 ifeq ($(BR2_TARGET_ROOTFS_SQUASHFS),y)
 ifeq ($(BR2_OPENIPC_SOC_VENDOR),"rockchip")
+ifeq ($(BR2_OPENIPC_FLASH_SIZE),"8")
 	@$(call PREPARE_REPACK,zboot.img,4096,rootfs.squashfs,8192,nor)
+else
+	@$(call PREPARE_REPACK,zboot.img,4096,rootfs.squashfs,16384,nor)
+endif
 else ifeq ($(BR2_OPENIPC_FLASH_SIZE),"8")
 	@$(call PREPARE_REPACK,uImage,2048,rootfs.squashfs,5120,nor)
 else

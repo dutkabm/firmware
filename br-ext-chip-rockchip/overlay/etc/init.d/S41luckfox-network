@@ -1,0 +1,68 @@
+#!/bin/sh
+#
+# Static Ethernet for Luckfox Pico Plus (RV1103) — OpenIPC
+# Config: /etc/default/luckfox-network (set ENABLED=0 to skip)
+#
+
+DAEMON="luckfox-network"
+DEFAULTS="/etc/default/luckfox-network"
+
+[ -r "$DEFAULTS" ] && . "$DEFAULTS"
+[ "${ENABLED:-0}" = "1" ] || exit 0
+
+apply_static() {
+	# wait for interface node (driver probe)
+	i=0
+	# Some RV1103 Ethernet drivers can take longer to probe after boot.
+	# Wait up to ~30s (300 * 0.1s) before deciding the interface is absent.
+	while [ "$i" -lt 300 ]; do
+		[ -e "/sys/class/net/${IFACE}" ] && break
+		i=$((i + 1))
+		sleep 0.1
+	done
+	if ! [ -e "/sys/class/net/${IFACE}" ]; then
+		echo "$DAEMON: ${IFACE} not found after waiting, skip"
+		return 0
+	fi
+
+	# flush old IPv4 on iface (best-effort)
+	if command -v ip >/dev/null 2>&1; then
+		ip addr flush dev "${IFACE}" 2>/dev/null
+		ip link set "${IFACE}" up
+		PFX="${PREFIX:-24}"
+		ip addr add "${ADDRESS}/${PFX}" dev "${IFACE}"
+		ip route del default 2>/dev/null
+		ip route add default via "${GATEWAY}" dev "${IFACE}"
+	else
+		ifconfig "${IFACE}" "${ADDRESS}" netmask "${NETMASK}" up
+		route del default 2>/dev/null
+		route add default gw "${GATEWAY}" "${IFACE}"
+	fi
+
+	if [ -n "${DNS}" ]; then
+		echo "nameserver ${DNS}" > /etc/resolv.conf
+	fi
+}
+
+case "$1" in
+	start)
+		apply_static
+		;;
+	stop)
+		if command -v ip >/dev/null 2>&1; then
+			ip link set "${IFACE}" down 2>/dev/null
+		else
+			ifconfig "${IFACE}" down 2>/dev/null
+		fi
+		;;
+	restart)
+		$0 stop
+		$0 start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac
+
+exit 0
