@@ -1,0 +1,24 @@
+# Luckfox / RV1103 USB port mode
+#
+# USB_MODE=gadget — USB-C acts as RNDIS gadget toward PC (no USB camera on this port)
+# USB_MODE=host   — USB-C acts as host (UVC webcam, hub, USB Wi‑Fi). Use a powered hub
+#                   for high-draw dongles if the board resets during association/DHCP.
+#
+# Device tree should set dr_mode = "host" (linux patch 0025). If you added that patch after
+# a build, run: make br-linux-dirclean && make BOARD=rv1103_lite
+# so the kernel is repatched; otherwise rely on this script + /sys/class/usb_role.
+#
+# USB Wi‑Fi (BL‑M8812EU2 / RTL8812EU): set U‑Boot wlandev=rtl8812eu-generic (or bl-m8812eu2-generic).
+#
+# LUCKFOX_USB_WIFI_EARLY_MODPROBE — y: load 8812eu in S39 (before S40). n: load only in S40
+#   (default n: avoids probe + full early boot overlap; reduces SoC resets on some boards).
+# LUCKFOX_WLAN_IFUP_DEFER_SEC — seconds after S40 before running `ifup wlan0` in the background
+#   (wpa + udhcpc). Lets init/ntpd/eth finish before RF/USB DHCP (default 35).
+# LUCKFOX_WLAN_SETTLE_SEC — extra seconds inside that background job, right before `ifup`
+#   (small RF/USB settle; default 3).
+#
+LUCKFOX_USB_WIFI_EARLY_MODPROBE=n
+LUCKFOX_WLAN_IFUP_DEFER_SEC=35
+LUCKFOX_WLAN_SETTLE_SEC=3
+#
+USB_MODE=host

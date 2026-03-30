@@ -18,6 +18,7 @@ endif
 ifneq ($(BOARD),)
 CONFIG := $(shell find br-ext-*/configs/*_defconfig | grep -m1 $(BOARD))
 include $(CONFIG)
+SOC_MODEL_UNQ := $(subst ",,$(BR2_OPENIPC_SOC_MODEL))
 endif
 
 # `all: build repack timer` with parallel make runs repack/timer alongside build
@@ -62,6 +63,10 @@ LUCKFOX_BOOT_FIT    := $(TARGET)/images/rv1103-luckfox-pico-boot.fit
 flash: defconfig
 	@test "$(subst ",,$(BR2_OPENIPC_SOC_VENDOR))" = rockchip || (echo "flash: need rockchip board (BOARD=rv1103_lite)"; exit 1)
 	@test "$(subst ",,$(BR2_OPENIPC_SOC_MODEL))" = rv1103 || (echo "flash: need BOARD=rv1103_lite"; exit 1)
+	@if ! test -f "$(TARGET)/images/rootfs.ubi"; then \
+		echo "--- flash: no rootfs.ubi — running Buildroot build (ubinize output required before repack) ---"; \
+		$(MAKE) build; \
+	fi
 	@if [ -f "$(TARGET)/images/zboot.img" ] || [ -f "$(TARGET)/images/rootfs.ubi" ]; then \
 		echo "--- repack: zboot.img + rootfs.ubi → zboot.img.rv1103 + rootfs.ubi.rv1103 ---"; \
 		$(MAKE) repack; \
@@ -137,6 +142,12 @@ package:
 toolname:
 	@echo toolchain.$(BR2_OPENIPC_SOC_VENDOR)-$(BR2_OPENIPC_SOC_FAMILY)
 
+# Buildroot writes output/images/rootfs.ubi before repack renames it to rootfs.ubi.<soc>.
+# Do not accept only *.rv1103 here — repack still needs the unstamped file for CHECK_SIZE.
+check-rootfs-ubi:
+	@test -f "$(TARGET)/images/rootfs.ubi" || \
+		(echo "Missing $(TARGET)/images/rootfs.ubi — run:  make BOARD=$(BOARD) build"; exit 1)
+
 clean:
 	@rm -rf $(TARGET)/build $(TARGET)/images $(TARGET)/per-package $(TARGET)/target
 
@@ -159,6 +170,11 @@ endif
 	@$(BR_MAKE) sdk -j$(shell nproc)
 
 repack:
+ifeq ($(BR2_TARGET_ROOTFS_UBI),y)
+ifneq ($(filter $(BR2_OPENIPC_SOC_VENDOR),"rockchip" "sigmastar"),)
+	@$(MAKE) check-rootfs-ubi BOARD=$(BOARD)
+endif
+endif
 ifeq ($(BR2_TARGET_ROOTFS_SQUASHFS),y)
 ifeq ($(BR2_OPENIPC_SOC_VENDOR),"rockchip")
 ifeq ($(BR2_OPENIPC_FLASH_SIZE),"8")
@@ -174,9 +190,13 @@ endif
 endif
 ifeq ($(BR2_TARGET_ROOTFS_UBI),y)
 ifneq ($(filter $(BR2_OPENIPC_SOC_VENDOR),"rockchip" "sigmastar"),)
+ifneq ($(wildcard $(TARGET)/images/rootfs.ubi),)
 	@$(call PREPARE_REPACK,,,rootfs.ubi,16384,nand)
+endif
 else
+ifneq ($(wildcard $(TARGET)/images/rootfs.ubi),)
 	@$(call PREPARE_REPACK,uImage,4096,rootfs.ubi,16384,nand)
+endif
 endif
 endif
 ifeq ($(BR2_TARGET_ROOTFS_INITRAMFS),y)

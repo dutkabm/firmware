@@ -38,7 +38,11 @@ fi
 
 if [ "${_is_rv1103}" = "true" ] && [ -d "${_ROCK_OVERLAY}" ]; then
 	cp -a "${_ROCK_OVERLAY}/." "${TARGET_DIR}/"
-	for _init in "${TARGET_DIR}/etc/init.d/S40network" "${TARGET_DIR}/etc/init.d/S41luckfox-network"; do
+	# Init scripts must be executable; overlay copies can preserve non-exec perms from the tree.
+	for _init in \
+		"${TARGET_DIR}/etc/init.d/S39luckfox-usb" \
+		"${TARGET_DIR}/etc/init.d/S40network" \
+		"${TARGET_DIR}/etc/init.d/S41luckfox-network"; do
 		[ -f "${_init}" ] && chmod 755 "${_init}"
 	done
 fi

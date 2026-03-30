@@ -1,0 +1,12 @@
+diff --git a/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts b/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
+--- a/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
++++ b/arch/arm/boot/dts/rv1103g-luckfox-pico-plus.dts
+@@ -53,7 +53,9 @@
+ /**********USB**********/
+ &usbdrd_dwc3 {
+ 	status = "okay";
+-	dr_mode = "peripheral";
++	/* OpenIPC: host mode — USB-C port enumerates USB cameras / hubs.
++	 * Network access via Ethernet (eth0, see /etc/default/luckfox-network). */
++	dr_mode = "host";
+ };

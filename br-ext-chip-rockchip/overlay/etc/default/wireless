@@ -1,0 +1,3 @@
+# Fallback wlan profile for /etc/wireless/usb when U-Boot `wlandev` is unset.
+# BL-M8812EU2 (0bda:a81a). U-Boot `fw_setenv wlandev ...` still wins if set.
+WLAN_DEV=rtl8812eu-generic

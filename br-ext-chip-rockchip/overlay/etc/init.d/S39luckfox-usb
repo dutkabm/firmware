@@ -1,0 +1,96 @@
+#!/bin/sh
+#
+# USB port mode for Luckfox / RV1103 — runs before network (S40)
+# Config: /etc/default/luckfox-usb
+#   USB_MODE=gadget  (default) RNDIS toward PC — no action needed, kernel/DT handles it
+#   USB_MODE=host              host mode for USB camera / USB hub / Wi‑Fi dongle
+#
+
+DAEMON="luckfox-usb"
+DEFAULTS="/etc/default/luckfox-usb"
+
+[ -r "$DEFAULTS" ] && . "$DEFAULTS"
+
+USB_MODE="${USB_MODE:-gadget}"
+
+set_host() {
+	echo "$DAEMON: switching USB to host mode..."
+
+	# Remove the composite gadget module if it was loaded manually
+	rmmod g_multi 2>/dev/null || true
+
+	# Switch every DWC3/USB role-switch device to host
+	local switched=0
+	for f in /sys/class/usb_role/*/role; do
+		[ -f "$f" ] || continue
+		echo host > "$f" 2>/dev/null && {
+			echo "$DAEMON: set $(basename $(dirname $f)) -> host"
+			switched=$((switched + 1))
+		}
+	done
+
+	if [ "$switched" -eq 0 ]; then
+		echo "$DAEMON: WARNING — no usb_role device found, host mode not set"
+		echo "$DAEMON: check /sys/class/usb_role/ on the device"
+	fi
+
+	sleep 1
+}
+
+# BL-M8812EU2 (0bda:a81a): keep USB runtime-resumed; optionally modprobe in S39.
+try_usb_wifi() {
+	i=0
+	while [ "$i" -lt 40 ]; do
+		for d in /sys/bus/usb/devices/*; do
+			[ -f "$d/idVendor" ] && [ -f "$d/idProduct" ] || continue
+			v=$(cat "$d/idVendor" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+			p=$(cat "$d/idProduct" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+			case "$v:$p" in
+				0bda:a81a)
+					echo "$DAEMON: RTL8812EU USB Wi‑Fi found"
+					[ -f "$d/power/control" ] && echo on >"$d/power/control" 2>/dev/null && \
+						echo "$DAEMON: USB power/control=on"
+					if [ "${LUCKFOX_USB_WIFI_EARLY_MODPROBE:-n}" = "y" ]; then
+						echo "$DAEMON: loading 8812eu now (LUCKFOX_USB_WIFI_EARLY_MODPROBE=y)"
+						if /etc/wireless/usb rtl8812eu-generic; then
+							echo "$DAEMON: 8812eu loaded"
+						else
+							echo "$DAEMON: ERROR — modprobe failed (see dmesg)"
+						fi
+					else
+						echo "$DAEMON: deferring 8812eu load to S40network (safer on this board)"
+					fi
+					return 0
+					;;
+			esac
+		done
+		i=$((i + 1))
+		sleep 0.25
+	done
+	return 0
+}
+
+start() {
+	if [ "$USB_MODE" = "host" ]; then
+		set_host
+		try_usb_wifi
+	fi
+}
+
+stop() {
+	:
+}
+
+case "$1" in
+	start|stop)
+		$1
+		;;
+	restart)
+		stop
+		start
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac

@@ -41,6 +41,28 @@ if [ "$1" = "rtl8812au-generic" ]; then
 	exit 0
 fi
 
+# Generic RTL8812EU (e.g. BL-M8812EU2, USB ID 0bda:a81a)
+if [ "$1" = "rtl8812eu-generic" ] || [ "$1" = "bl-m8812eu2-generic" ]; then
+	modprobe cfg80211 || exit 1
+	# rtw_power_mgnt=0 CAM; rtw_ips_mode/LPS off — fewer early-boot USB/PSM trips.
+	# rtw_usb_rxagg_mode=0 — often helps marginal USB hosts; rtw_regd_src=1 — use kernel regdb.
+	modprobe 8812eu rtw_tx_pwr_by_rate=0 rtw_tx_pwr_lmt_enable=0 \
+		rtw_power_mgnt=0 rtw_ips_mode=0 rtw_lps_level=0 \
+		rtw_usb_rxagg_mode=0 rtw_regd_src=1 || exit 1
+	# Force USB runtime PM "on" so the dongle is not autosuspended (wlan0 dies mid‑DHCP).
+	for _u in /sys/bus/usb/devices/*; do
+		[ -f "$_u/idVendor" ] && [ -f "$_u/idProduct" ] || continue
+		_v=$(cat "$_u/idVendor" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+		_p=$(cat "$_u/idProduct" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+		case "$_v:$_p" in
+			0bda:a81a)
+				[ -f "$_u/power/control" ] && echo on >"$_u/power/control" 2>/dev/null || true
+				;;
+		esac
+	done
+	exit 0
+fi
+
 # Generic ATBM603x
 if [ "$1" = "atbm603x-generic-usb" ]; then
 	modprobe atbm603x_wifi_usb

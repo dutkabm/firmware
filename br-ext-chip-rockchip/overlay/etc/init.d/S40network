@@ -2,31 +2,111 @@
 # OpenIPC default + RV1103/Luckfox: do not use `ifup eth0` without an iface
 # stanza (see /etc/network/interfaces — only `lo` + source-dir).
 
+# Map known USB Wi‑Fi IDs to /etc/wireless/usb profile names (no lsusb required).
+detect_usb_wlandev() {
+	for d in /sys/bus/usb/devices/*; do
+		[ -f "$d/idVendor" ] && [ -f "$d/idProduct" ] || continue
+		v=$(cat "$d/idVendor" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+		p=$(cat "$d/idProduct" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+		case "$v:$p" in
+			0bda:a81a)
+				echo rtl8812eu-generic
+				return 0
+				;;
+		esac
+	done
+	return 1
+}
+
 dev=$(fw_printenv -n wlandev 2>/dev/null)
 mac=$(fw_printenv -n wlanmac 2>/dev/null)
 net=$(fw_printenv -n netaddr_fallback 2>/dev/null)
 eth=$(fw_printenv -n ethaddr 2>/dev/null)
 
+[ -r /etc/default/luckfox-usb ] && . /etc/default/luckfox-usb
+
+if [ -z "$dev" ] && [ -r /etc/default/wireless ]; then
+	. /etc/default/wireless
+	dev="${WLAN_DEV:-}"
+fi
+
 set_wireless() {
 	path=/etc/wireless
+	# S39 may have loaded 8812eu already; run profile again for a no-op modprobe ok.
 	if $path/usb "$dev" || $path/sdio "$dev"; then
-		[ -n "$mac" ] && ip link set dev wlan0 address "$mac"
-		ifup wlan0
+		n=0
+		while [ ! -e /sys/class/net/wlan0 ] && [ "$n" -lt 80 ]; do
+			sleep 0.1
+			n=$((n+1))
+		done
+		if [ -e /sys/class/net/wlan0 ]; then
+			if [ -n "$mac" ]; then
+				if command -v ip >/dev/null 2>&1; then
+					ip link set dev wlan0 down 2>/dev/null || true
+					ip link set dev wlan0 address "$mac" 2>/dev/null || true
+					ip link set dev wlan0 up 2>/dev/null || true
+				else
+					ifconfig wlan0 down 2>/dev/null || true
+					ifconfig wlan0 hw ether "$mac" 2>/dev/null || true
+					ifconfig wlan0 up 2>/dev/null || true
+				fi
+			fi
+			case "$dev" in
+				rtl8812eu-generic|bl-m8812eu2-generic)
+					_def="${LUCKFOX_WLAN_IFUP_DEFER_SEC:-35}"
+					_extra="${LUCKFOX_WLAN_SETTLE_SEC:-3}"
+					echo "S40network: USB RTL8812EU — wlan0 ifup in ${_def}s + ${_extra}s (background)"
+					(
+						sleep "$_def"
+						[ "${_extra:-0}" -gt 0 ] 2>/dev/null && sleep "$_extra"
+						ifup wlan0
+					) &
+					;;
+				*)
+					ifup wlan0
+					;;
+			esac
+		else
+			echo "S40network: wireless profile ran but wlan0 did not appear — run: dmesg | tail -50"
+		fi
 	elif $path/modem "$dev"; then
 		ifup usb0
 		ifup eth1
 	fi
-	[ -e /sys/class/net/eth0 ] && ifconfig eth0 "${net:-192.168.2.10}" hw ether "${eth:-00:00:23:34:45:66}" up
+	# Avoid busybox ifconfig SIOCSIFHWADDR "busy" on some MAC drivers.
+	if [ -e /sys/class/net/eth0 ]; then
+		if command -v ip >/dev/null 2>&1; then
+			ip link set eth0 down 2>/dev/null || true
+			[ -n "$eth" ] && ip link set dev eth0 address "$eth" 2>/dev/null || true
+			ip link set eth0 up 2>/dev/null || true
+			ip addr flush dev eth0 2>/dev/null || true
+			ip addr add "${net:-192.168.2.10}/24" dev eth0 2>/dev/null || true
+		else
+			ifconfig eth0 "${net:-192.168.2.10}" hw ether "${eth:-00:00:23:34:45:66}" up
+		fi
+	fi
 }
 
 start() {
 	echo "Starting network..."
 	ifup lo
+
+	if [ -z "$dev" ]; then
+		i=0
+		while [ "$i" -lt 40 ]; do
+			d=$(detect_usb_wlandev) || true
+			if [ -n "$d" ]; then
+				dev=$d
+				break
+			fi
+			i=$((i+1))
+			sleep 0.25
+		done
+	fi
+
 	if [ -n "$dev" ]; then
 		set_wireless
 	else
-		# Ethernet-only boards: `ifup eth0` fails if eth0 is not in
-		# /etc/network/interfaces — bring link up; S41luckfox-network sets IP/route/DNS.
 		if [ -e /sys/class/net/eth0 ]; then
 			ip link set eth0 up 2>/dev/null || ifconfig eth0 up 2>/dev/null
 		fi

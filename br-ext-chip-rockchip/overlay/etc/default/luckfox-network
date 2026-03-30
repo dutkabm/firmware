@@ -1,6 +1,8 @@
 # Luckfox / RV1103 static Ethernet (edit on device or rebuild to change)
+# STATIC_ETH_METRIC: higher value = lower priority vs other default routes (e.g. wlan0 DHCP).
 ENABLED=1
 IFACE=eth0
+STATIC_ETH_METRIC=1024
 ADDRESS=192.168.2.10
 # for `ip addr add` (CIDR); also used with ifconfig as netmask below
 PREFIX=24

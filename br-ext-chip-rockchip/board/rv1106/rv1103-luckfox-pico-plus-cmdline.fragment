@@ -4,4 +4,5 @@ CONFIG_MTD_UBI_BLOCK=y
 # CONFIG_CMDLINE_EXTEND is not set
 # CONFIG_CMDLINE_FROM_BOOTLOADER is not set
 CONFIG_CMDLINE_FORCE=y
-CONFIG_CMDLINE="user_debug=31 storagemedia=mtd androidboot.storagemedia=mtd androidboot.mode=normal earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 ubi.mtd=6 ubi.block=0,1 root=/dev/ubiblock0_1 rootfstype=squashfs ro rootwait rk_dma_heap_cma=24M mtdparts=spi-nand0:0x40000@0(env),0x40000@0x40000(idblock),0x80000@0x80000(uboot),0x400000@0x100000(boot),0x1e00000@0x500000(oem),0x600000@0x2300000(userdata),0x5500000@0x2900000(rootfs)"
+# usbcore.autosuspend=-1 avoids some UVC cameras dropping off or failing probe after USB autosuspend.
+CONFIG_CMDLINE="user_debug=31 storagemedia=mtd androidboot.storagemedia=mtd androidboot.mode=normal earlycon=uart8250,mmio32,0xff4c0000 console=ttyFIQ0 ubi.mtd=6 ubi.block=0,1 root=/dev/ubiblock0_1 rootfstype=squashfs ro rootwait rk_dma_heap_cma=24M usbcore.autosuspend=-1 mtdparts=spi-nand0:0x40000@0(env),0x40000@0x40000(idblock),0x80000@0x80000(uboot),0x400000@0x100000(boot),0x1e00000@0x500000(oem),0x600000@0x2300000(userdata),0x5500000@0x2900000(rootfs)"

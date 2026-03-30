@@ -31,8 +31,12 @@ apply_static() {
 		ip link set "${IFACE}" up
 		PFX="${PREFIX:-24}"
 		ip addr add "${ADDRESS}/${PFX}" dev "${IFACE}"
-		ip route del default 2>/dev/null
-		ip route add default via "${GATEWAY}" dev "${IFACE}"
+		# Only replace the default route on this interface; do not `del default`
+		# globally — that drops wlan0's DHCP default and can confuse multi-homed setups.
+		while ip route del default dev "${IFACE}" 2>/dev/null; do :; done
+		_METRIC="${STATIC_ETH_METRIC:-1024}"
+		ip route replace default via "${GATEWAY}" dev "${IFACE}" metric "${_METRIC}" 2>/dev/null || \
+			ip route add default via "${GATEWAY}" dev "${IFACE}" metric "${_METRIC}"
 	else
 		ifconfig "${IFACE}" "${ADDRESS}" netmask "${NETMASK}" up
 		route del default 2>/dev/null

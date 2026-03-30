@@ -1,0 +1,25 @@
+log:
+  level: info
+
+api:
+  listen: ":1984"
+
+rtsp:
+  listen: ":8554"
+
+webrtc:
+  candidates:
+    - stun:8555
+
+streams:
+  # USB camera via V4L2.
+  # RV1103 has 21 internal ISP nodes (video0-video20); the USB camera appears
+  # as the next available node when USB is in host mode (USB_MODE=host in
+  # /etc/default/luckfox-usb).  Confirm the exact node with:
+  #   for f in /sys/class/video4linux/video*/name; do echo "$(basename $(dirname $f)): $(cat $f)"; done
+  # then update the path below.
+  usb_cam: device:///dev/video21
+  # Majestic ISP camera streams (replace username:password with your credentials)
+  openipc_jpeg: http://username:password@127.0.0.1/image.jpg
+  openipc_rtsp-1: rtsp://username:password@127.0.0.1/stream=0
+  openipc_rtsp-2: rtsp://username:password@127.0.0.1/stream=1
